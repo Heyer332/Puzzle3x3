@@ -1,0 +1,358 @@
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body { 
+  font-family: var(--font-sans); 
+  background: #0f1115;
+  color: #e6e6e6;
+}
+
+#app { 
+  padding: 1.5rem 0; 
+  display: flex; 
+  flex-direction: column; 
+  align-items: center; 
+  gap: 1rem; 
+}
+
+h2.sr-only { 
+  position: absolute; 
+  width: 1px; 
+  height: 1px; 
+  overflow: hidden; 
+  clip: rect(0,0,0,0); 
+}
+
+.controls { 
+  display: flex; 
+  gap: 8px; 
+  flex-wrap: wrap; 
+  justify-content: center; 
+}
+
+button { 
+  cursor: pointer; 
+  background: #1e222a;
+  color: #e6e6e6;
+  border: 1px solid #2c313a;
+  padding: 6px 12px;
+  border-radius: 6px;
+}
+
+button:hover {
+  background: #2a303a;
+}
+
+#board { 
+  display: grid; 
+  grid-template-columns: repeat(3, 110px); 
+  grid-template-rows: repeat(3, 110px); 
+  gap: 4px; 
+  background: #2a2f38; 
+  padding: 4px; 
+  border-radius: 10px; 
+  border: 1px solid #3a3f48; 
+}
+
+.tile { 
+  width: 110px; 
+  height: 110px; 
+  border-radius: 8px; 
+  display: flex; 
+  align-items: center; 
+  justify-content: center; 
+  font-size: 28px; 
+  font-weight: 500; 
+  cursor: pointer; 
+  user-select: none; 
+  transition: transform 0.12s ease; 
+  overflow: hidden; 
+  border: none; 
+  background: #1b1f27; 
+  color: #ffffff; 
+}
+
+.tile:hover:not(.empty) { 
+  transform: scale(0.97); 
+  background: #252b35; 
+}
+
+.tile.empty { 
+  background: #11151b; 
+  cursor: default; 
+}
+
+.tile.empty:hover { 
+  transform: none; 
+}
+
+.tile img { 
+  width: 110px; 
+  height: 110px; 
+  object-fit: none; 
+  display: block; 
+}
+
+#status { 
+  font-size: 14px; 
+  color: #a0a6b0; 
+  height: 20px; 
+}
+
+#win-msg { 
+  font-size: 18px; 
+  font-weight: 500; 
+  color: #4caf50; 
+  display: none; 
+}
+
+#moves-display { 
+  font-size: 14px; 
+  color: #a0a6b0; 
+}
+
+.mode-toggle { 
+  display: flex; 
+  gap: 0; 
+  border: 1px solid #2c313a; 
+  border-radius: 6px; 
+  overflow: hidden; 
+}
+
+.mode-btn { 
+  border: none; 
+  background: #1e222a; 
+  color: #a0a6b0; 
+  padding: 6px 14px; 
+  font-size: 13px; 
+  cursor: pointer; 
+  transition: background 0.15s; 
+}
+
+.mode-btn.active { 
+  background: #2c313a; 
+  color: #ffffff; 
+  font-weight: 500; 
+}
+
+.upload-area { 
+  display: flex; 
+  flex-direction: column; 
+  align-items: center; 
+  gap: 6px; 
+}
+
+#img-upload { 
+  display: none; 
+}
+
+label[for="img-upload"] { 
+  font-size: 13px; 
+  color: #4aa3ff; 
+  cursor: pointer; 
+  border: 1px dashed #3a3f48; 
+  padding: 6px 16px; 
+  border-radius: 6px; 
+}
+
+label[for="img-upload"]:hover { 
+  background: #1a2330; 
+}
+</style>
+<div id="app">
+  <h2 class="sr-only">Puzzle deslizante 3×3 — mueve las piezas para ordenar los números del 1 al 8</h2>
+  <div class="mode-toggle">
+    <button class="mode-btn active" id="btn-nums" onclick="setMode('nums')">Números</button>
+    <button class="mode-btn" id="btn-img" onclick="setMode('img')">Imagen</button>
+  </div>
+  <div class="upload-area" id="upload-area" style="display:none">
+    <label for="img-upload">+ Subir imagen</label>
+    <input type="file" id="img-upload" accept="image/*" onchange="loadImage(event)">
+    <span style="font-size:12px;color:var(--color-text-tertiary)">O usa la imagen de muestra</span>
+  </div>
+  <div id="board"></div>
+  <div id="solution-path"></div>
+  <div id="win-msg">¡Felicitaciones! ¡Resolviste el puzzle!</div>
+  <div id="moves-display">Movimientos: <span id="move-count">0</span></div>
+  <div class="controls">
+    <button onclick="shuffle()">Mezclar</button>
+    <button onclick="resetBoard()">Reiniciar</button>
+    <button onclick="solvePuzzle()">Resolver</button>
+    <button onclick="getPath()">Ver ruta</button>
+  </div>
+  <div id="status">Haz clic en una pieza adyacente al espacio vacío</div>
+</div>
+<script>
+const GOAL=[1,2,3,4,5,6,7,8,0];
+let state=[1,2,3,4,5,6,7,8,0];
+let moves=0;
+let mode='nums';
+let imgSrc=null;
+let tileImgs=[];
+let lastSolution=[];
+
+function setMode(m){
+  mode=m;
+  document.getElementById('btn-nums').classList.toggle('active',m==='nums');
+  document.getElementById('btn-img').classList.toggle('active',m==='img');
+  document.getElementById('upload-area').style.display=m==='img'?'flex':'none';
+  if(m==='img'&&!imgSrc)createDefaultImage();
+  render();
+}
+
+function createDefaultImage(){
+  const c=document.createElement('canvas');
+  c.width=330;c.height=330;
+  const ctx=c.getContext('2d');
+  const colors=['#534AB7','#1D9E75','#D85A30','#D4537E','#378ADD','#639922','#BA7517','#E24B4A','#888780'];
+  for(let r=0;r<3;r++)for(let cl=0;cl<3;cl++){
+    ctx.fillStyle=colors[r*3+cl];
+    ctx.fillRect(cl*110,r*110,110,110);
+    ctx.fillStyle='rgba(255,255,255,0.9)';
+    ctx.font='bold 36px sans-serif';
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    const n=r*3+cl+1;
+    if(n<9)ctx.fillText(n,cl*110+55,r*110+55);
+  }
+  imgSrc=c.toDataURL();
+  sliceImage();
+}
+
+function loadImage(e){
+  const file=e.target.files[0];
+  if(!file)return;
+  const reader=new FileReader();
+  reader.onload=ev=>{imgSrc=ev.target.result;sliceImage();};
+  reader.readAsDataURL(file);
+}
+
+function sliceImage(){
+  const img=new Image();
+  img.onload=()=>{
+    tileImgs=[];
+    for(let i=0;i<9;i++){
+      const c=document.createElement('canvas');
+      c.width=110;c.height=110;
+      const ctx=c.getContext('2d');
+      const col=i%3,row=Math.floor(i/3);
+      ctx.drawImage(img,col*(img.width/3),row*(img.height/3),img.width/3,img.height/3,0,0,110,110);
+      tileImgs.push(c.toDataURL());
+    }
+    render();
+  };
+  img.src=imgSrc;
+}
+
+function render(){
+  const board=document.getElementById('board');
+  board.innerHTML='';
+  state.forEach((val,idx)=>{
+    const tile=document.createElement('div');
+    tile.className='tile'+(val===0?' empty':'');
+    if(val!==0){
+      if(mode==='img'&&tileImgs.length){
+        // val va de 1 a 8, tileImgs[val-1] es el fragmento que le corresponde a esa pieza
+        // La imagen de la pieza N siempre es el fragmento N-1 del recorte original
+        tile.style.backgroundImage=`url('${tileImgs[val-1]}')`;
+        tile.style.backgroundSize='110px 110px';
+        tile.style.backgroundPosition='0 0';
+        tile.style.backgroundRepeat='no-repeat';
+      }else{
+        tile.textContent=val;
+      }
+      tile.onclick=()=>tryMove(idx);
+    }
+    board.appendChild(tile);
+  });
+}
+
+function tryMove(idx){
+  const empty=state.indexOf(0);
+  const row=i=>Math.floor(i/3),col=i=>i%3;
+  const adj=(Math.abs(row(idx)-row(empty))+Math.abs(col(idx)-col(empty)))===1;
+  if(!adj)return;
+  [state[idx],state[empty]]=[state[empty],state[idx]];
+  moves++;
+  document.getElementById('move-count').textContent=moves;
+  render();
+  checkWin();
+}
+
+function checkWin(){
+  const won=state.every((v,i)=>v===GOAL[i]);
+  document.getElementById('win-msg').style.display=won?'block':'none';
+  document.getElementById('status').style.display=won?'none':'block';
+}
+
+function shuffle(){
+  document.getElementById('win-msg').style.display='none';
+  document.getElementById('status').style.display='block';
+  document.getElementById('solution-path').textContent='';
+  moves=0;lastSolution=[];
+  document.getElementById('move-count').textContent=0;
+  let s=[...GOAL],empty=8;
+  for(let i=0;i<200;i++){
+    const r=Math.floor(empty/3),c=empty%3,neighbors=[];
+    if(r>0)neighbors.push(empty-3);
+    if(r<2)neighbors.push(empty+3);
+    if(c>0)neighbors.push(empty-1);
+    if(c<2)neighbors.push(empty+1);
+    const pick=neighbors[Math.floor(Math.random()*neighbors.length)];
+    [s[empty],s[pick]]=[s[pick],s[empty]];empty=pick;
+  }
+  state=[...s];render();
+}
+
+async function solvePuzzle(){
+  if(lastSolution.length===0){
+    const res=await fetch('http://127.0.0.1:5000/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state})});
+    const data=await res.json();
+    lastSolution=data.solution;
+  }
+  if(!lastSolution.length){alert('No se encontró solución');return;}
+  animateSolution([...lastSolution]);
+}
+
+function animateSolution(list){
+  if(!list.length)return;
+  applyMove(list.shift());
+  setTimeout(()=>animateSolution(list),300);
+}
+
+function applyMove(move){
+  const empty=state.indexOf(0);
+  const row=Math.floor(empty/3),col=empty%3;
+  let target=null;
+  if(move==='DOWN'&&row<2)target=empty+3;
+  if(move==='UP'&&row>0)target=empty-3;
+  if(move==='LEFT'&&col>0)target=empty-1;
+  if(move==='RIGHT'&&col<2)target=empty+1;
+  if(target!==null){
+    [state[empty],state[target]]=[state[target],state[empty]];
+    moves++;
+    document.getElementById('move-count').textContent=moves;
+    render();checkWin();
+  }
+}
+
+async function getPath(){
+  const res=await fetch('http://127.0.0.1:5000/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state})});
+  const data=await res.json();
+  if(!data.solution.length){document.getElementById('solution-path').textContent='No se encontró solución';return;}
+  const names={UP:'Arriba',DOWN:'Abajo',LEFT:'Izquierda',RIGHT:'Derecha'};
+  document.getElementById('solution-path').textContent='Ruta: '+data.solution.map(m=>names[m]||m).join(' → ');
+}
+
+function resetBoard(){
+  state=[1,2,3,4,5,6,7,8,0];moves=0;lastSolution=[];
+  document.getElementById('move-count').textContent=0;
+  document.getElementById('win-msg').style.display='none';
+  document.getElementById('status').style.display='block';
+  document.getElementById('solution-path').textContent='';
+  render();
+}
+
+render();
+</script>
